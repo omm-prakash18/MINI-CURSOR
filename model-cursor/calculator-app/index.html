@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modern Calculator</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --calc-bg: #ffffff;
+            --text-color: #333;
+            --accent-color: #4a90e2;
+            --btn-bg: #f8f9fa;
+            --btn-hover: #e9ecef;
+            --op-color: #ff9500;
+            --equal-color: #28a745;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: var(--bg-color);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        .calculator {
+            background-color: var(--calc-bg);
+            padding: 20px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            width: 320px;
+        }
+
+        .display {
+            width: 100%;
+            height: 80px;
+            background: #f1f3f4;
+            border: none;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: right;
+            padding: 15px;
+            box-sizing: border-box;
+            font-size: 2rem;
+            color: var(--text-color);
+            outline: none;
+        }
+
+        .buttons {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+
+        button {
+            height: 60px;
+            border: none;
+            border-radius: 12px;
+            font-size: 1.2rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            background-color: var(--btn-bg);
+            color: var(--text-color);
+        }
+
+        button:hover {
+            background-color: var(--btn-hover);
+            transform: translateY(-2px);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .operator {
+            color: var(--op-color);
+            background-color: #fff5e6;
+        }
+
+        .operator:hover {
+            background-color: #ffe8cc;
+        }
+
+        .equals {
+            background-color: var(--equal-color);
+            color: white;
+            grid-column: span 2;
+        }
+
+        .equals:hover {
+            background-color: #218838;
+        }
+
+        .clear {
+            color: #dc3545;
+            background-color: #fff5f5;
+        }
+
+        .clear:hover {
+            background-color: #ffe3e3;
+        }
+
+        .span-two {
+            grid-column: span 2;
+        }
+    </style>
+</head>
+<body>
+
+<div class="calculator">
+    <input type="text" class="display" id="display" disabled value="0">
+    <div class="buttons">
+        <button class="clear span-two" onclick="clearDisplay()">AC</button>
+        <button class="operator" onclick="deleteLast()">DEL</button>
+        <button class="operator" onclick="appendToDisplay('/')">/</button>
+        
+        <button onclick="appendToDisplay('7')">7</button>
+        <button onclick="appendToDisplay('8')">8</button>
+        <button onclick="appendToDisplay('9')">9</button>
+        <button class="operator" onclick="appendToDisplay('*')">×</button>
+        
+        <button onclick="appendToDisplay('4')">4</button>
+        <button onclick="appendToDisplay('5')">5</button>
+        <button onclick="appendToDisplay('6')">6</button>
+        <button class="operator" onclick="appendToDisplay('-')">-</button>
+        
+        <button onclick="appendToDisplay('1')">1</button>
+        <button onclick="appendToDisplay('2')">2</button>
+        <button onclick="appendToDisplay('3')">3</button>
+        <button class="operator" onclick="appendToDisplay('+')">+</button>
+        
+        <button onclick="appendToDisplay('0')">0</button>
+        <button onclick="appendToDisplay('.')">.</button>
+        <button class="equals" onclick="calculate()">=</button>
+    </div>
+</div>
+
+<script>
+    const display = document.getElementById('display');
+    let currentInput = '0';
+    let shouldResetScreen = false;
+
+    function appendToDisplay(value) {
+        if (currentInput === '0' || shouldResetScreen) {
+            currentInput = value;
+            shouldResetScreen = false;
+        } else {
+            currentInput += value;
+        }
+        updateDisplay();
+    }
+
+    function clearDisplay() {
+        currentInput = '0';
+        updateDisplay();
+    }
+
+    function deleteLast() {
+        if (currentInput.length > 1) {
+            currentInput = currentInput.slice(0, -1);
+        } else {
+            currentInput = '0';
+        }
+        updateDisplay();
+    }
+
+    function updateDisplay() {
+        display.value = currentInput;
+    }
+
+    function calculate() {
+        try {
+            // Replace × with * for evaluation if necessary (though we use * in JS)
+            let expression = currentInput.replace(/×/g, '*');
+            let result = eval(expression);
+            
+            // Handle division by zero or invalid results
+            if (!isFinite(result)) {
+                currentInput = 'Error';
+            } else {
+                // Round to 8 decimal places to avoid floating point issues
+                currentInput = Number(Math.round(result + 'e8') + 'e-8').toString();
+            }
+            shouldResetScreen = true;
+            updateDisplay();
+        } catch (error) {
+            currentInput = 'Error';
+            updateDisplay();
+            shouldResetScreen = true;
+        }
+    }
+
+    // Keyboard support
+    document.addEventListener('keydown', (event) => {
+        const key = event.key;
+        if (/[0-9]/.test(key)) appendToDisplay(key);
+        if (['+', '-', '*', '/'].includes(key)) appendToDisplay(key);
+        if (key === 'Enter' || key === '=') calculate();
+        if (key === 'Backspace') deleteLast();
+        if (key === 'Escape') clearDisplay();
+        if (key === '.') appendToDisplay('.');
+    });
+</script>
+
+</body>
+</html>

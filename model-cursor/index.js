@@ -1,229 +1,218 @@
 import { GoogleGenAI } from "@google/genai";
-import { exec } from 'child_process';
-import { promisify } from 'util';
-import os from 'os';
-import readline from 'readline';
+import { exec } from "child_process";
+import { promisify } from "util";
+import fs from "fs/promises";
+import path from "path";
+import os from "os";
+import readline from "readline";
 
 const asyncExecute = promisify(exec);
 const platform = os.platform();
-
 const History = [];
-// ⚠️ WARNING: Your API key is exposed! Regenerate it immediately
+
+// ✅ Replace with your actual Gemini API key
 const ai = new GoogleGenAI({ apiKey: "" });
 
-async function executableCommand(args) {
+// ─── Tool: Run shell commands ──────────────────────────────────────────────
+async function executableCommand({ command }) {
   try {
-    console.log(`⚙️ Executing: ${args.command}`);
-    const { stdout, stderr } = await asyncExecute(args.command);
-    if (stderr) {
-      return `Command executed with warnings: ${stdout || ''} ${stderr}`;
-    }
-    return stdout || 'Command executed successfully';
+    console.log(`⚙️  Executing: ${command}`);
+    const { stdout, stderr } = await asyncExecute(command, {
+      shell: platform === "win32" ? "cmd.exe" : "/bin/bash",
+    });
+    const out = stdout?.trim() || "";
+    const err = stderr?.trim() || "";
+    if (err) return `stdout: ${out}\nstderr: ${err}`;
+    return out || "Command executed successfully";
   } catch (error) {
-    return `Error executing command: ${error.message}`;
+    return `Error: ${error.message}`;
   }
 }
 
-const executableCommandDeclaration = {
-    name: 'executableCommand',
-    description: "Execute a single terminal/shell command. Use this to create folders, files, write content, and start web servers.",
+// ─── Tool: Write full file content (reliable, no echo quoting issues) ──────
+async function writeFile({ filepath, content }) {
+  try {
+    await fs.mkdir(path.dirname(filepath), { recursive: true });
+    await fs.writeFile(filepath, content, "utf-8");
+    console.log(`📝 Written: ${filepath}`);
+    return `File written successfully: ${filepath}`;
+  } catch (error) {
+    return `Error writing file: ${error.message}`;
+  }
+}
+
+// ─── Tool declarations ─────────────────────────────────────────────────────
+const toolDeclarations = [
+  {
+    name: "executableCommand",
+    description:
+      "Execute a shell command. Use for mkdir, starting servers, etc. Do NOT use for writing file contents — use writeFile instead.",
     parameters: {
-        type: 'OBJECT',
-        properties: {
-            command: {
-                type: 'STRING',
-                description: 'A single shell command to execute. Examples: "mkdir my_website", "cd my_website && echo "<h1>Hello</h1>" > index.html", "cd my_website && python3 -m http.server 8000"',
-            }
+      type: "OBJECT",
+      properties: {
+        command: {
+          type: "STRING",
+          description: "A single shell command to execute.",
         },
-        required: ['command']
-    }
-};
+      },
+      required: ["command"],
+    },
+  },
+  {
+    name: "writeFile",
+    description:
+      "Write complete content to a file. Always use this to create HTML/CSS/JS files instead of echo commands.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        filepath: {
+          type: "STRING",
+          description: "Path to the file, e.g. calculator-app/index.html",
+        },
+        content: {
+          type: "STRING",
+          description: "The complete file content to write.",
+        },
+      },
+      required: ["filepath", "content"],
+    },
+  },
+];
 
-const availableTools = { executableCommand };
+const availableTools = { executableCommand, writeFile };
 
+// ─── Agent loop ────────────────────────────────────────────────────────────
 async function runAgent(userProblem) {
-  // Add user message to history
-  History.push({
-    role: 'user',
-    parts: [{ text: userProblem }]
-  });
+  History.push({ role: "user", parts: [{ text: userProblem }] });
 
+  const MAX_ITERATIONS = 30;
   let iterations = 0;
-  const MAX_ITERATIONS = 20;
 
   while (iterations < MAX_ITERATIONS) {
     iterations++;
-    
+    console.log(`\n🔄 AI Thinking... (Iteration ${iterations})`);
+
+    let response;
     try {
-      console.log(`\n🔄 AI Thinking... (Iteration ${iterations})`);
-      
-      const response = await ai.models.generateContent({
+      response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: History,
         config: {
-          systemInstruction: `You are a website builder expert AI agent. You have access to a tool that can execute shell commands.
+          systemInstruction: `You are an expert website builder AI agent.
+PLATFORM: ${platform}
 
-CURRENT OPERATING SYSTEM: ${platform}
+YOUR JOB:
+1. Create a project folder using executableCommand (e.g. mkdir calculator-app)
+2. Use writeFile to write complete, production-ready HTML/CSS/JS
+3. Start a local server: executableCommand "cd folder && python3 -m http.server 8000 &"
+4. Tell the user "Website is ready at http://localhost:8000"
 
-YOUR TASK: Create complete websites by executing commands step by step.
-
-COMMAND EXAMPLES BY OS:
-
-${platform === 'win32' ? 
-  `WINDOWS COMMANDS:
-  - Create folder: mkdir my-website
-  - Create HTML file: cd my-website && type nul > index.html
-  - Write to file: cd my-website && echo ^<h1^>Hello^</h1^> > index.html
-  - Start server: cd my-website && python -m http.server 8000` : 
-  `MAC/LINUX COMMANDS:
-  - Create folder: mkdir my-website
-  - Create HTML file: cd my-website && touch index.html
-  - Write to file: cd my-website && echo '<h1>Hello</h1>' > index.html
-  - Start server: cd my-website && python3 -m http.server 8000`}
-
-WEBSITE CREATION PROCESS:
-1. Create a project folder
-2. Create index.html, style.css, script.js
-3. Write complete website code to these files
-4. Start a local web server
-5. Tell user the URL (http://localhost:8000)
-
-IMPORTANT: Execute ONE command at a time and wait for the result before proceeding.`,
-          tools: [{
-            functionDeclarations: [executableCommandDeclaration]
-          }],
-          temperature: 0.7
-        }
+RULES:
+- ALWAYS use writeFile (never echo) to write file content
+- Write beautiful, complete, functional single-file apps when possible
+- After starting the server, say "Website is ready at http://localhost:8000"`,
+          tools: [{ functionDeclarations: toolDeclarations }],
+          temperature: 0.5,
+          // ✅ Gemini 3 uses thinking_level (not thinking_budget / includeThoughts)
+          thinkingConfig: {
+            thinkingLevel: "LOW", // LOW = fast + still uses thought signatures
+          },
+        },
       });
+    } catch (err) {
+      console.error("❌ Gemini API error:", err.message);
+      break;
+    }
 
-      const candidate = response.candidates?.[0];
-      if (!candidate) {
-        console.log('No response from AI');
-        break;
+    const candidate = response.candidates?.[0];
+    if (!candidate) {
+      console.log("No candidate in response.");
+      break;
+    }
+
+    // ✅ THE CRITICAL FIX:
+    // Push candidate.content (the full Content object) — NOT just parts.
+    // The SDK keeps thoughtSignature inside candidate.content automatically.
+    // Pushing only `parts` strips out the signature and causes the 400 error.
+    History.push(candidate.content);
+
+    const parts = candidate.content?.parts || [];
+    let hasFunctionCall = false;
+    const functionResponseParts = [];
+
+    for (const part of parts) {
+      // Thought summaries — just log them, already saved via candidate.content above
+      if (part.thought) {
+        console.log("💭 Thought:", String(part.thought).substring(0, 120) + "...");
+        continue;
       }
 
-      const parts = candidate.content?.parts || [];
-      
-      // Track if we processed any function calls
-      let hasFunctionCall = false;
-      
-      for (const part of parts) {
-        if (part.functionCall) {
-          hasFunctionCall = true;
-          const functionCall = part.functionCall;
-          console.log('🔧 AI wants to execute:', functionCall);
+      if (part.functionCall) {
+        hasFunctionCall = true;
+        const { name, args } = part.functionCall;
+        console.log(`\n🔧 Tool: ${name}`);
+        console.log("   Args:", JSON.stringify(args).substring(0, 200));
 
-          const { name, args } = functionCall;
-          
-          // CRITICAL: Capture the thought signature from the request
-          const thoughtSignature = functionCall.thoughtSignature;
-          
-          if (!thoughtSignature) {
-            console.log('⚠️ Warning: No thought signature in function call');
-          }
+        const toolFn = availableTools[name];
+        const result = toolFn
+          ? await toolFn(args)
+          : `Unknown tool: ${name}`;
+        console.log("📤 Result:", String(result).substring(0, 300));
 
-          if (name !== 'executableCommand') {
-            console.log(`Unknown function: ${name}`);
-            continue;
-          }
+        functionResponseParts.push({
+          functionResponse: { name, response: { result } },
+        });
+      } else if (part.text) {
+        console.log("\n🤖 AI:", part.text);
 
-          // Execute the command
-          const result = await executableCommand(args);
-          console.log('📤 Command result:', result.substring(0, 200) + (result.length > 200 ? '...' : ''));
-
-          // FIXED: Add the function call to history with thought signature
-          History.push({
-            role: 'model',
-            parts: [{
-              functionCall: {
-                name: name,
-                args: args,
-                thoughtSignature: thoughtSignature // Include the thought signature
-              }
-            }]
-          });
-
-          // FIXED: Add function response with the SAME thought signature
-          // The thought signature MUST be included in the function response
-          History.push({
-            role: 'function', // Use 'function' role, not 'user'
-            parts: [{
-              functionResponse: {
-                name: name,
-                response: {
-                  result: result,
-                  thoughtSignature: thoughtSignature // CRITICAL: Include thought signature here too
-                }
-              }
-            }]
-          });
-          
-          console.log('✅ Function response added with thought signature');
-          
-        } else if (part.text) {
-          // Handle text response
-          console.log('\n🤖 AI Response:', part.text);
-          
-          History.push({
-            role: 'model',
-            parts: [{ text: part.text }]
-          });
-
-          if (part.text.toLowerCase().includes('http://localhost') || 
-              part.text.toLowerCase().includes('website is ready') ||
-              part.text.toLowerCase().includes('server running')) {
-            console.log('\n✅ Website creation complete! Check http://localhost:8000');
-            return;
-          }
+        if (
+          part.text.toLowerCase().includes("http://localhost") ||
+          part.text.toLowerCase().includes("website is ready") ||
+          part.text.toLowerCase().includes("ready at")
+        ) {
+          console.log("\n✅ Done! Open http://localhost:8000 in your browser.");
+          return;
         }
       }
+    }
 
-      if (!hasFunctionCall) {
-        console.log('No function calls in response, ending conversation');
-        break;
-      }
+    // ✅ All function responses go in ONE user turn
+    if (functionResponseParts.length > 0) {
+      History.push({ role: "user", parts: functionResponseParts });
+    }
 
-    } catch (error) {
-      console.error('❌ Error:', error.message);
-      if (error.response) {
-        console.error('Response details:', JSON.stringify(error.response, null, 2));
-      }
+    if (!hasFunctionCall) {
+      console.log("\n✅ Agent finished.");
       break;
     }
   }
 }
 
+// ─── Main ──────────────────────────────────────────────────────────────────
 async function main() {
-  console.log('🚀 ===== MINI CURSOR WEBSITE BUILDER =====');
-  console.log('💻 Operating System:', platform);
-  console.log('🤖 AI Model: Gemini 3 Flash');
-  console.log('==========================================\n');
+  console.log("🚀 ===== MINI CURSOR — Website Builder =====");
+  console.log("💻 OS      :", platform);
+  console.log("🤖 Model   : gemini-3-flash-preview");
+  console.log("============================================\n");
 
   const rl = readline.createInterface({
     input: process.stdin,
-    output: process.stdout
+    output: process.stdout,
   });
 
-  const askQuestion = () => {
-    return new Promise((resolve) => {
-      rl.question('📝 What website would you like me to build? ', (answer) => {
-        resolve(answer);
-      });
+  const userRequest = await new Promise((resolve) => {
+    rl.question("📝 What would you like me to build? ", (answer) => {
+      rl.close();
+      resolve(answer);
     });
-  };
+  });
 
-  const userRequest = await askQuestion();
-  rl.close();
-
-  console.log('\n🎨 Building:', userRequest);
-  console.log('⏳ This may take a few moments...\n');
-
+  console.log(`\n🎨 Building: ${userRequest}\n`);
   await runAgent(userRequest);
-  
-  console.log('\n✨ Done! Thanks for using Mini Cursor!');
+  console.log("\n✨ Thanks for using Mini Cursor!");
 }
 
-main().catch(error => {
-  console.error('💥 Fatal error:', error);
+main().catch((err) => {
+  console.error("💥 Fatal error:", err);
   process.exit(1);
 });
