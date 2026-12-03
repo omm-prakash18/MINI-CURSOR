@@ -5,20 +5,27 @@ import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import readline from "readline";
+import { safePath, confirm } from "./safety.js";
 
 const asyncExecute = promisify(exec);
 const platform = os.platform();
 const History = [];
 
-// ✅ Replace with your actual Gemini API key
-const ai = new GoogleGenAI({ apiKey: "" });
+// Read the key from the environment; never hardcode it.
+if (!process.env.GEMINI_API_KEY) {
+  console.error("Set the GEMINI_API_KEY environment variable first.");
+  process.exit(1);
+}
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 // ─── Tool: Run shell commands ──────────────────────────────────────────────
 async function executableCommand({ command }) {
   try {
-    console.log(`⚙️  Executing: ${command}`);
+    console.log(`⚙️  The AI wants to run: ${command}`);
+    if (!(await confirm("Run this command?"))) return "User declined to run this command.";
     const { stdout, stderr } = await asyncExecute(command, {
       shell: platform === "win32" ? "cmd.exe" : "/bin/bash",
+      timeout: 60_000,
     });
     const out = stdout?.trim() || "";
     const err = stderr?.trim() || "";
@@ -32,8 +39,9 @@ async function executableCommand({ command }) {
 // ─── Tool: Write full file content (reliable, no echo quoting issues) ──────
 async function writeFile({ filepath, content }) {
   try {
-    await fs.mkdir(path.dirname(filepath), { recursive: true });
-    await fs.writeFile(filepath, content, "utf-8");
+    const target = safePath(filepath);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, content, "utf-8");
     console.log(`📝 Written: ${filepath}`);
     return `File written successfully: ${filepath}`;
   } catch (error) {
